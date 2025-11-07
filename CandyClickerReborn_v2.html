@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>キャンディクリッカーREBORN v2 🍬</title>
+<style>
+  :root{
+    --bg1:#9cd2ff; --bg2:#b5e9ff; --panel:#ffffffcc; --accent:#ff6fb5; --muted:#245066;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;height:100vh;font-family:Inter, "Noto Sans JP", system-ui, -apple-system, "Segoe UI", Roboto,sans-serif;
+    background: repeating-linear-gradient(45deg, var(--bg1) 0 40px, var(--bg2) 40px 80px);
+    display:flex;align-items:center;justify-content:center;color:var(--muted);overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{width:1100px;max-width:98vw;display:grid;grid-template-columns:1fr 360px;gap:20px;align-items:start;padding:28px;}
+  .panel{background:var(--panel);border-radius:14px;padding:18px;box-shadow:0 8px 30px rgba(8,30,50,0.12);}
+  .main{display:flex;flex-direction:column;align-items:center;gap:12px;min-height:520px;justify-content:center;position:relative;overflow:visible;}
+  h1{margin:0;font-size:20px;color:var(--muted);text-shadow:0 1px 0 #fff;}
+  #candyButton{width:350px;height:350px;border-radius:50%;background:radial-gradient(circle at 35% 30%, #ffd0ea 0%, #ff8ac6 40%, #ff5fa3 100%);display:flex;align-items:center;justify-content:center;font-size:220px;border:none;cursor:pointer;box-shadow:0 15px 40px rgba(255,95,160,0.25), inset 0 -8px 24px rgba(0,0,0,0.06);transition:transform .08s ease, box-shadow .12s ease;}
+  #candyButton:active{transform:scale(.96);}
+  #score{font-size:18px;color:var(--muted);}
+  .stats{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;justify-content:center;}
+  .stat{background:rgba(255,255,255,0.6);padding:8px 10px;border-radius:10px;font-size:13px;color:#123;}
+  /* floating candies */
+  .floating-candy{position:absolute;font-size:28px;pointer-events:none;animation:floatUp 900ms cubic-bezier(.22,.9,.3,1) forwards;}
+  @keyframes floatUp{0%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-120px) scale(.4)}}
+  /* sidebar */
+  .sidebar{display:flex;flex-direction:column;gap:10px;}
+  .upgrades{height:520px;overflow-y:auto;padding-right:8px;display:flex;flex-direction:column;gap:8px;}
+  .upgrade{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:10px;background:linear-gradient(#ffffff, #fff6fb);border:1px solid rgba(0,0,0,0.04);}
+  .upgrade .meta{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+  .upgrade button{background:linear-gradient(180deg,#ff9ad0,#ff6fb5);border:none;color:#fff;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700}
+  .upgrade button:disabled{opacity:.45;cursor:not-allowed}
+  .footer{font-size:13px;color:#0b3b4d;margin-top:8px;text-align:center}
+  .controls{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:8px}
+  .small{padding:8px 10px;border-radius:8px;background:#fff;border:1px solid rgba(0,0,0,0.06);cursor:pointer}
+  /* rebirth badge */
+  .rebadge{background:linear-gradient(90deg,#fff3, #ffe8f5);padding:6px 10px;border-radius:999px;font-weight:700;color:#7a1740;border:1px dashed rgba(120,0,80,0.08)}
+  /* responsive */
+  @media(max-width:980px){.wrap{grid-template-columns:1fr;align-items:stretch}.upgrades{height:260px}#candyButton{width:260px;height:260px;font-size:160px}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel main">
+      <h1>キャンディクリッカー🍬 REBORN v2</h1>
+      <button id="candyButton" aria-label="キャンディ">🍬</button>
+      <div id="score" class="stat">キャンディ: 0</div>
+      <div class="stats">
+        <div class="stat">クリック力: <span id="clickPower">1</span></div>
+        <div class="stat">自動/秒: <span id="autoPower">0</span></div>
+        <div class="stat">転生倍率: <span id="rebirthMul">x1.0</span></div>
+        <div class="stat">転生回数: <span id="rebirthCount">0</span></div>
+      </div>
+      <div class="controls">
+        <button id="resetBtn" class="small">リセット</button>
+        <button id="saveBtn" class="small">セーブ</button>
+        <button id="loadBtn" class="small">ロード</button>
+      </div>
+    </div>
+
+    <aside class="panel sidebar">
+      <h2 style="margin:0 0 6px 0">アップグレードショップ</h2>
+      <div class="upgrades" id="upgradesList"></div>
+      <div class="footer">20個目は<strong>転生</strong>。スクロールして選んでね。</div>
+    </aside>
+  </div>
+
+  <audio id="clickSound"></audio>
+
+<script>
+// --- state ---
+let state = {
+  score:0,
+  totalClicks:0,
+  clickPower:1,
+  autoPower:0,
+  rebirthMultiplier:1,
+  rebirthCount:0,
+  upgrades:[]
+};
+
+// --- upgrades data (20 items) ---
+// id, name, baseCost, type ('click'|'auto'|'mult'|'rebirth'), power, level
+const baseUpgrades = [
+  ['u1','クリック +1',50,'click',1],
+  ['u2','クリック +2',150,'click',2],
+  ['u3','クリック +5',500,'click',5],
+  ['u4','自動 +1/s',300,'auto',1],
+  ['u5','自動 +2/s',900,'auto',2],
+  ['u6','倍率 +10%',1200,'mult',1.10],
+  ['u7','クリック +10',4000,'click',10],
+  ['u8','自動 +5/s',3500,'auto',5],
+  ['u9','倍率 +20%',8000,'mult',1.20],
+  ['u10','クリック +50',25000,'click',50],
+  ['u11','自動 +20/s',30000,'auto',20],
+  ['u12','倍率 +30%',90000,'mult',1.30],
+  ['u13','クリック +200',250000,'click',200],
+  ['u14','自動 +100/s',300000,'auto',100],
+  ['u15','倍率 +50%',800000,'mult',1.50],
+  ['u16','クリック +1000',2500000,'click',1000],
+  ['u17','自動 +500/s',3000000,'auto',500],
+  ['u18','倍率 +100%',8000000,'mult',2.00],
+  ['u19','スーパーオート +2000/s',15000000,'auto',2000],
+  ['u20','転生：REBORN (購入すると転生)',1000000,'rebirth',1.5]
+];
+
+// initialize upgrades in state
+state.upgrades = baseUpgrades.map(u=>({id:u[0],name:u[1],baseCost:u[2],type:u[3],power:u[4],level:0}));
+
+// elements
+const candyBtn = document.getElementById('candyButton');
+const scoreEl = document.getElementById('score');
+const clickPowerEl = document.getElementById('clickPower');
+const autoPowerEl = document.getElementById('autoPower');
+const rebirthMulEl = document.getElementById('rebirthMul');
+const rebirthCountEl = document.getElementById('rebirthCount');
+const upgradesList = document.getElementById('upgradesList');
+const clickSound = document.getElementById('clickSound');
+const resetBtn = document.getElementById('resetBtn');
+const saveBtn = document.getElementById('saveBtn');
+const loadBtn = document.getElementById('loadBtn');
+
+// load a small click sound (generated short pop) as base64 to avoid CORS
+clickSound.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=";
+// (the above is silent tiny placeholder; we'll synthesize sound with WebAudio on click)
+
+// helpers
+function format(n){ return Math.floor(n); }
+function costFor(upg){ return Math.floor(upg.baseCost * Math.pow(1.12, upg.level)); }
+
+// render upgrades list
+function renderUpgrades(){
+  upgradesList.innerHTML = '';
+  state.upgrades.forEach((u, idx)=>{
+    const row = document.createElement('div'); row.className='upgrade';
+    const left = document.createElement('div'); left.className='meta';
+    left.innerHTML = `<div style="font-weight:800">${idx+1}. ${u.name}</div><div style="font-size:13px;color:#2b5668">Lv ${u.level}</div>`;
+    const right = document.createElement('div');
+    const price = costFor(u);
+    const btn = document.createElement('button');
+    btn.textContent = (u.type==='rebirth')?`購入 ${price}G`:`購入 ${price}G`;
+    btn.disabled = state.score < price;
+    btn.addEventListener('click', ()=> buyUpgrade(u.id));
+    right.appendChild(btn);
+    row.appendChild(left); row.appendChild(right);
+    upgradesList.appendChild(row);
+  });
+}
+
+// recalc stats
+function recalc(){
+  let cp = 1; let auto = 0; let mult = 1;
+  state.upgrades.forEach(u=>{
+    if(u.type==='click') cp += u.level * u.power;
+    if(u.type==='auto') auto += u.level * u.power;
+    if(u.type==='mult' && u.level>0) mult *= Math.pow(u.power, u.level);
+  });
+  state.clickPower = cp * state.rebirthMultiplier;
+  state.autoPower = auto * state.rebirthMultiplier;
+  clickPowerEl.textContent = state.clickPower.toFixed(2);
+  autoPowerEl.textContent = state.autoPower.toFixed(2);
+  rebirthMulEl.textContent = `x${state.rebirthMultiplier.toFixed(2)}`;
+  rebirthCountEl.textContent = state.rebirthCount;
+}
+
+// buy upgrade
+function buyUpgrade(id){
+  const upg = state.upgrades.find(x=>x.id===id);
+  const price = costFor(upg);
+  if(state.score < price) return;
+  // If it's the rebirth purchase (20th), trigger rebirth purchase logic
+  if(upg.type === 'rebirth' && upg.id === 'u20'){
+    // require a confirmation
+    if(!confirm(`転生を購入しますか？購入すると現在のスコア/アップグレードはリセットされますが、転生倍率が ${upg.power} 倍になります。`)) return;
+    // perform rebirth
+    state.score = 0;
+    state.totalClicks = 0;
+    state.upgrades.forEach(uu=> uu.level = 0);
+    state.rebirthCount += 1;
+    state.rebirthMultiplier *= upg.power;
+    // don't increase level for rebirth item; it's a one-time purchase per rebirth (we keep purchasable multiple times though if you buy again it will rebirth again)
+    recalc(); render();
+    save();
+    alert(`✨ 転生しました！現在の転生倍率: x${state.rebirthMultiplier.toFixed(2)} ✨`);
+    return;
+  }
+  // normal purchase: subtract cost, increase level
+  state.score -= price;
+  upg.level += 1;
+  recalc(); render(); save();
+}
+
+// click handling and effect
+candyBtn.addEventListener('click',(e)=>{
+  const rect = candyBtn.getBoundingClientRect();
+  // register click at center-ish if clicking button
+  state.score += state.clickPower;
+  state.totalClicks += 1;
+  playPopSound();
+  createFloatingCandy(e.clientX, e.clientY);
+  recalc(); render(); checkSpecialUnlocks();
+});
+
+// floating candy effect
+function createFloatingCandy(x,y){
+  const el = document.createElement('div');
+  el.className = 'floating-candy';
+  el.textContent = '🍬';
+  // place with slight random offset so visuals look varied
+  const rx = (Math.random()*60 - 30);
+  const ry = (Math.random()*30 - 10);
+  el.style.left = (x + rx) + 'px';
+  el.style.top = (y + ry) + 'px';
+  document.body.appendChild(el);
+  setTimeout(()=> el.remove(), 900);
+}
+
+// simple WebAudio pop sound
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playPopSound(){
+  try{
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'triangle';
+    // pitch varies with rebirth count to feel punchier
+    o.frequency.value = 600 + Math.random()*220 + state.rebirthCount*30;
+    g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start();
+    o.stop(audioCtx.currentTime + 0.08);
+  }catch(e){}
+}
+
+// auto generation loop
+setInterval(()=>{
+  if(state.autoPower > 0){
+    state.score += state.autoPower;
+    recalc(); render(); checkSpecialUnlocks();
+  }
+},1000);
+
+// check special unlocks (like enabling rebirth purchase button visible or others)
+function checkSpecialUnlocks(){
+  // nothing extra right now but ensures upgrade buttons enabled/disabled
+  render();
+}
+
+// render (score + upgrades)
+function render(){
+  scoreEl.textContent = `キャンディ: ${format(state.score)} 🍬`;
+  renderUpgrades();
+  recalc();
+}
+
+// reset/save/load
+resetBtn.addEventListener('click', ()=>{
+  if(!confirm('本当にリセットしますか？全データが消えます。')) return;
+  localStorage.removeItem('candy_v2_save');
+  location.reload();
+});
+saveBtn.addEventListener('click', ()=> save(true));
+loadBtn.addEventListener('click', ()=> { load(); render(); alert('ロード完了'); });
+
+// persistence
+function save(showAlert=false){
+  try{
+    localStorage.setItem('candy_v2_save', JSON.stringify(state));
+    if(showAlert) alert('セーブ完了');
+  }catch(e){ console.warn('save failed', e); }
+}
+function load(){
+  try{
+    const raw = localStorage.getItem('candy_v2_save');
+    if(!raw) return;
+    const obj = JSON.parse(raw);
+    // restore minimal fields safely
+    state.score = obj.score || 0;
+    state.totalClicks = obj.totalClicks || 0;
+    state.rebirthCount = obj.rebirthCount || 0;
+    state.rebirthMultiplier = obj.rebirthMultiplier || 1;
+    // restore levels if present
+    if(obj.upgrades && Array.isArray(obj.upgrades)){
+      for(let i=0;i<state.upgrades.length;i++){
+        state.upgrades[i].level = obj.upgrades[i] && obj.upgrades[i].level ? obj.upgrades[i].level : 0;
+      }
+    }
+  }catch(e){ console.warn('load failed', e); }
+}
+
+// autosave interval
+setInterval(()=> save(), 5000);
+
+// initial render
+render();
+
+// expose save file download (user asked to DL) - create a blob and offer link
+function downloadHTML(){
+  // obtain current html document as string
+  const doctype = '<!doctype html>\\n';
+  const html = document.documentElement.outerHTML;
+  const blob = new Blob([doctype + html], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'CandyClickerReborn_v2.html';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Add a keyboard shortcut: D to download HTML
+window.addEventListener('keydown', (e)=>{
+  if(e.key === 'd' || e.key === 'D'){ downloadHTML(); }
+});
+
+// create a visible download button at bottom-right
+const dl = document.createElement('button');
+dl.textContent = 'DL';
+dl.title = 'ゲームをHTMLでダウンロード (キー: D)';
+dl.style.position = 'fixed';
+dl.style.right = '18px';
+dl.style.bottom = '18px';
+dl.style.padding = '10px 12px';
+dl.style.borderRadius = '10px';
+dl.style.border = 'none';
+dl.style.background = 'linear-gradient(180deg,#ff9ad0,#ff6fb5)';
+dl.style.color = '#fff';
+dl.style.cursor = 'pointer';
+dl.style.boxShadow = '0 6px 20px rgba(255,95,160,0.18)';
+dl.addEventListener('click', downloadHTML);
+document.body.appendChild(dl);
+
+// allow clicking candy by pressing Space as well
+window.addEventListener('keydown',(e)=>{ if(e.code==='Space'){ e.preventDefault(); candyBtn.click(); } });
+
+</script>
+</body>
+</html>
